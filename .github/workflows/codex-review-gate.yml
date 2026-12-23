@@ -1,0 +1,139 @@
+name: Codex review gate
+
+# Reusable workflow. Sets the commit status "codex-review" on the head commit of a PR: pending
+# until Codex has finished one review of the PR, then success. Codex posts no check of its own.
+# A ruleset can require this status, and "Require conversation resolution" blocks the merge while
+# a Codex finding is open.
+#
+# Use: copy codex-review.yml to the default branch of the repo, and pin `uses` to a commit SHA of
+# TheCodeDestroyer/devkit. A reusable workflow cannot set the triggers of its caller. The repo
+# also needs the label skip-codex.
+#
+# Rules:
+# - One finished review per PR is enough. Codex does not review a push, so a new head commit
+#   gets success at once. A new "@codex review" sets the status back to pending until it ends.
+# - Only the user id 199175422 (chatgpt-codex-connector[bot]) counts as Codex.
+# - Renovate and Dependabot PRs pass: Codex does not review them.
+# - The label skip-codex passes the PR when a person (not a bot) set it. Use it when Codex is
+#   down or its allowance is used up.
+# - The signal is the hidden "codex-review-state:v1" line in the Codex summary comment. It is not
+#   a documented OpenAI API: a format this job does not know keeps the status pending.
+#
+# Security: pull_request_target gives a token that can write statuses, also for Dependabot PRs.
+# This job never checks out or runs code from the PR. It reads the PR only through the API.
+on:
+  workflow_call:
+
+permissions:
+  issues: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  gate:
+    name: Codex review gate
+    # Only events that can change the status start the job: a label event for skip-codex, and the
+    # Codex summary comment on a PR.
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+        (!github.event.label || github.event.label.name == 'skip-codex')) ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request && github.event.comment.user.id == 199175422 &&
+        startsWith(github.event.comment.body, '<!-- codex-pull-request-review-summary -->'))
+    # On the job, not the workflow: a run whose job the `if` skips must not cancel a running gate.
+    # github.event is the event of the caller. `inputs` would be the workflow_call inputs: none.
+    concurrency:
+      group: codex-review-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Set the codex-review status
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const CONTEXT = 'codex-review';
+            // chatgpt-codex-connector[bot].
+            const CODEX_ID = 199175422;
+            const SKIP_LABEL = 'skip-codex';
+            const UNREVIEWED_BOTS = new Set(['renovate[bot]', 'dependabot[bot]']);
+            const SUMMARY_MARKER = '<!-- codex-pull-request-review-summary -->';
+            const STATE_LINE =
+              /^<!-- codex-review-state:v1 \{"code_review":\{"commit_sha":"(?<commit>[0-9a-f]+)"[^}]*"status":"(?<status>\w+)"/mu;
+
+            const { owner, repo } = context.repo;
+            const number = Number(
+              context.payload.pull_request?.number ??
+                context.payload.issue?.number ??
+                context.payload.inputs?.pr,
+            );
+            // A pull_request_target payload has the PR. The other events name only its number.
+            const pull =
+              context.payload.pull_request ??
+              (await github.rest.pulls.get({ owner, repo, pull_number: number })).data;
+            if (pull.state !== 'open') return core.info(`PR #${number} is not open.`);
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+
+            const setStatus = async (state, description, targetUrl = runUrl) => {
+              core.info(`${state}: ${description}`);
+              await github.rest.repos.createCommitStatus({
+                owner,
+                repo,
+                sha: pull.head.sha,
+                context: CONTEXT,
+                state,
+                description,
+                target_url: targetUrl,
+              });
+            };
+
+            // 1. Codex does not review Renovate and Dependabot PRs.
+            if (UNREVIEWED_BOTS.has(pull.user.login)) {
+              return setStatus('success', `Codex does not review PRs of ${pull.user.login}.`);
+            }
+
+            // 2. The skip label passes only when a person set it last.
+            if (pull.labels.some(({ name }) => name === SKIP_LABEL)) {
+              const events = await github.paginate(github.rest.issues.listEvents, {
+                owner,
+                repo,
+                issue_number: number,
+                per_page: 100,
+              });
+              const setBy = events
+                .filter(({ event, label }) => event === 'labeled' && label?.name === SKIP_LABEL)
+                .at(-1)?.actor;
+              if (setBy?.type === 'User') {
+                return setStatus('success', `Skipped: @${setBy.login} set the ${SKIP_LABEL} label.`);
+              }
+              core.info(`The ${SKIP_LABEL} label was not set by a person: it does not count.`);
+            }
+
+            // 3. The state line in the Codex summary comment. The job's `if` lets a comment event
+            //    start only for that comment.
+            const summary =
+              context.payload.comment ??
+              (
+                await github.paginate(github.rest.issues.listComments, {
+                  owner,
+                  repo,
+                  issue_number: number,
+                  per_page: 100,
+                })
+              )
+                .filter(({ user, body }) => user?.id === CODEX_ID && body?.startsWith(SUMMARY_MARKER))
+                .at(-1);
+            if (!summary) return setStatus('pending', 'Waiting for Codex to start its review.');
+
+            const status = STATE_LINE.exec(summary.body)?.groups.status;
+            if (status === 'completed') {
+              return setStatus('success', 'Codex has finished its review.', summary.html_url);
+            }
+            if (status === 'running') {
+              return setStatus('pending', 'Codex is reviewing this PR.', summary.html_url);
+            }
+            return setStatus(
+              'pending',
+              `Unknown Codex summary format. Fix the gate, or set ${SKIP_LABEL}.`,
+              summary.html_url,
+            );
