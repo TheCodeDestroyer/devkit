@@ -1,10 +1,11 @@
 name: Codex review
 
 # Caller of the shared gate: codex-review-gate.yml has the rules and the security notes.
-# These triggers run the workflow from the default branch, never from the PR.
-# Do not add a job that checks out or runs code from the PR.
+# This repo is public, and GitHub blocks pull_request_target by default in public repos. So it uses
+# pull_request: only trusted people can push a branch here. A private repo can use
+# pull_request_target, and then needs no `if` on the job.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled]
   # Codex creates and then edits its summary comment. A GitHub App's comment starts workflows.
   issue_comment:
@@ -24,5 +25,9 @@ permissions:
 jobs:
   gate:
     name: Codex review
+    # The token of a fork PR is read-only. Such a PR gets its status from the Codex comment event.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     # Other repos: TheCodeDestroyer/devkit/.github/workflows/codex-review-gate.yml@<commit SHA>
     uses: ./.github/workflows/codex-review-gate.yml
