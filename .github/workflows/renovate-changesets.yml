@@ -1,7 +1,9 @@
 name: Renovate Changesets
 
+# GitHub blocks pull_request_target by default in public repos. Renovate pushes its branches to this
+# repo, so pull_request also gets the secret.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, labeled]
 
 # The changeset push fires another synchronize event. Run one at a time per PR
@@ -14,10 +16,13 @@ jobs:
   renovate:
     name: Update Renovate PR
     runs-on: ubuntu-latest
-    if: contains(github.event.pull_request.labels.*.name, 'dependencies')
+    # A fork PR gets no secrets.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'dependencies')
     steps:
       - name: Update PR
-        uses: mscharley/dependency-changesets-action@v1.2.5
+        uses: mscharley/dependency-changesets-action@874dac2372a085cb94f750e8bdf5b1173a838a75 # v1.2.5
         with:
           token: ${{ secrets.DEPENDENCY_UPDATE_GITHUB_TOKEN }}
           use-conventional-commits: false
