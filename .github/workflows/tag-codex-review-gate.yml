@@ -1,0 +1,28 @@
+name: Tag Codex review gate
+
+# Moves the tag codex-review-gate-v1 to each new version of the gate on main. Other repos call
+# codex-review-gate.yml by this tag, so a merged change goes live in all of them at once.
+#
+# Breaking change: use a new tag name here (codex-review-gate-v2) in the same PR, then edit the
+# callers.
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/codex-review-gate.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    name: Move the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Move codex-review-gate-v1 to this commit
+        run: |
+          git tag -f codex-review-gate-v1
+          git push -f origin refs/tags/codex-review-gate-v1
