@@ -5,8 +5,8 @@ name: Codex review gate
 # A ruleset can require this status, and "Require conversation resolution" blocks the merge while
 # a Codex finding is open.
 #
-# Use: copy codex-review.yml to the default branch of the repo, and set `uses` to the tag
-# codex-review-gate-v1. tag-codex-review-gate.yml moves that tag on each merged change.
+# Use: copy codex-review.yml to the default branch of the repo, and set `uses` to the newest version
+# tag, such as v1.0.0. tag-codex-review-gate.yml creates a new tag for each merged change.
 # A reusable workflow cannot set the triggers of its caller. The repo also needs the label
 # skip-codex.
 #

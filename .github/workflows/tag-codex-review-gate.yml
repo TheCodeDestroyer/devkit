@@ -1,10 +1,10 @@
 name: Tag Codex review gate
 
-# Moves the tag codex-review-gate-v1 to each new version of the gate on main. Other repos call
-# codex-review-gate.yml by this tag, so a merged change goes live in all of them at once.
+# Gives each new version of codex-review-gate.yml on main its own tag: v1.0.0, v1.0.1 and so on.
+# A tag never moves: a tag ruleset blocks updates and deletes of v* tags. Other repos call the gate
+# by its tag, so a change here reaches a repo only through a PR in that repo.
 #
-# Breaking change: use a new tag name here (codex-review-gate-v2) in the same PR, then edit the
-# callers.
+# Breaking change: raise MAJOR in the same PR. The next tag is then v2.0.0.
 on:
   push:
     branches: [main]
@@ -18,18 +18,31 @@ concurrency:
 
 jobs:
   tag:
-    name: Move the tag
+    name: Create the next tag
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          # The tip of main, not the commit of this run: a late or repeated run must not move the
-          # tag back.
           ref: main
+          # All tags and commits: the job compares main with the last tag.
+          fetch-depth: 0
 
-      - name: Move codex-review-gate-v1 to the tip of main
+      - name: Create the next tag
+        env:
+          MAJOR: 1
+          GATE: .github/workflows/codex-review-gate.yml
         run: |
-          git tag -f codex-review-gate-v1
-          git push -f origin refs/tags/codex-review-gate-v1
+          last=$(git tag --list "v$MAJOR.*" --sort=-v:refname | head -n 1)
+          if [ -z "$last" ]; then
+            next="v$MAJOR.0.0"
+          elif git diff --quiet "$last" HEAD -- "$GATE"; then
+            echo "$last already has this version of the gate."
+            exit 0
+          else
+            next="${last%.*}.$((${last##*.} + 1))"
+          fi
+          git tag "$next"
+          git push origin "refs/tags/$next"
+          echo "Created $next."
