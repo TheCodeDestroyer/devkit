@@ -13,6 +13,9 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: tag-codex-review-gate
+
 jobs:
   tag:
     name: Move the tag
@@ -21,8 +24,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # The tip of main, not the commit of this run: a late or repeated run must not move the
+          # tag back.
+          ref: main
 
-      - name: Move codex-review-gate-v1 to this commit
+      - name: Move codex-review-gate-v1 to the tip of main
         run: |
           git tag -f codex-review-gate-v1
           git push -f origin refs/tags/codex-review-gate-v1
