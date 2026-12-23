@@ -19,8 +19,14 @@ name: Codex review gate
 # - The signal is the hidden "codex-review-state:v1" line in the Codex summary comment. It is not
 #   a documented OpenAI API: a format this job does not know keeps the status pending.
 #
-# Security: pull_request_target gives a token that can write statuses, also for Dependabot PRs.
-# This job never checks out or runs code from the PR. It reads the PR only through the API.
+# PR event of the caller:
+# - pull_request_target: gives a token that can write statuses, also for fork and Dependabot PRs.
+#   GitHub blocks this event by default in public repos.
+# - pull_request: enough for a repo where only trusted people can push. A PR can change its own
+#   gate, and the token is read-only for fork and Dependabot PRs.
+#
+# Security: this job never checks out or runs code from the PR. It reads the PR only through the
+# API.
 on:
   workflow_call:
 
@@ -35,7 +41,7 @@ jobs:
     # Only events that can change the status start the job: a label event for skip-codex, and the
     # Codex summary comment on a PR.
     if: >-
-      (github.event_name == 'pull_request_target' &&
+      ((github.event_name == 'pull_request_target' || github.event_name == 'pull_request') &&
         (!github.event.label || github.event.label.name == 'skip-codex')) ||
       github.event_name == 'workflow_dispatch' ||
       (github.event.issue.pull_request && github.event.comment.user.id == 199175422 &&
@@ -67,7 +73,7 @@ jobs:
                 context.payload.issue?.number ??
                 context.payload.inputs?.pr,
             );
-            // A pull_request_target payload has the PR. The other events name only its number.
+            // The payload of a PR event has the PR. The other events name only its number.
             const pull =
               context.payload.pull_request ??
               (await github.rest.pulls.get({ owner, repo, pull_number: number })).data;
