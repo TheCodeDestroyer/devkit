@@ -13,7 +13,8 @@ name: Codex review gate
 # - One finished review per PR is enough. Codex does not review a push, so a new head commit
 #   gets success at once. A new "@codex review" sets the status back to pending until it ends.
 # - Only the user id 199175422 (chatgpt-codex-connector[bot]) counts as Codex.
-# - Renovate and Dependabot PRs pass: Codex does not review them.
+# - Renovate, Dependabot and release (tcd-release[bot]) PRs pass without a Codex review. The
+#   changes in a release PR were reviewed in their own PRs.
 # - The label skip-codex passes the PR when a person (not a bot) set it. Use it when Codex is
 #   down or its allowance is used up.
 # - The signal is the hidden "codex-review-state:v1" line in the Codex summary comment. It is not
@@ -62,7 +63,7 @@ jobs:
             // chatgpt-codex-connector[bot].
             const CODEX_ID = 199175422;
             const SKIP_LABEL = 'skip-codex';
-            const UNREVIEWED_BOTS = new Set(['renovate[bot]', 'dependabot[bot]']);
+            const UNREVIEWED_BOTS = new Set(['renovate[bot]', 'dependabot[bot]', 'tcd-release[bot]']);
             const SUMMARY_MARKER = '<!-- codex-pull-request-review-summary -->';
             const STATE_LINE =
               /^<!-- codex-review-state:v1 \{"code_review":\{"commit_sha":"(?<commit>[0-9a-f]+)"[^}]*"status":"(?<status>\w+)"/mu;
@@ -93,7 +94,7 @@ jobs:
               });
             };
 
-            // 1. Codex does not review Renovate and Dependabot PRs.
+            // 1. Renovate, Dependabot and release PRs pass without a Codex review.
             if (UNREVIEWED_BOTS.has(pull.user.login)) {
               return setStatus('success', `Codex does not review PRs of ${pull.user.login}.`);
             }
