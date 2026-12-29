@@ -47,11 +47,15 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.issue.pull_request && github.event.comment.user.id == 199175422 &&
         startsWith(github.event.comment.body, '<!-- codex-pull-request-review-summary -->'))
-    # On the job, not the workflow: a run whose job the `if` skips must not cancel a running gate.
+    # One gate per PR at a time, in order, so an older status cannot overwrite a newer one. No run
+    # is cancelled: a cancelled run shows as a failed check on the PR. Without `queue: max`, a third
+    # run cancels the pending one. On the job, not the workflow: a run whose job the `if` skips does
+    # not wait in the queue.
     # github.event is the event of the caller. `inputs` would be the workflow_call inputs: none.
     concurrency:
       group: codex-review-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr }}
-      cancel-in-progress: true
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
