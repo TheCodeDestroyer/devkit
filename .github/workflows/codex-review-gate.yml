@@ -1,7 +1,7 @@
 name: Codex review gate
 
 # Reusable workflow. Sets the commit status "codex-review" on the head commit of a PR: pending
-# until Codex has finished one review of the PR, then success. Codex posts no check of its own.
+# until Codex has finished a review of that commit, then success. Codex posts no check of its own.
 # A ruleset can require this status, and "Require conversation resolution" blocks the merge while
 # a Codex finding is open.
 #
@@ -10,8 +10,8 @@ name: Codex review gate
 # also needs the label skip-codex.
 #
 # Rules:
-# - One finished review per PR is enough. Codex does not review a push, so a new head commit
-#   gets success at once. A new "@codex review" sets the status back to pending until it ends.
+# - Each push sets the status back to pending. Codex does not review every push by itself: when
+#   it does not start, comment "@codex review".
 # - Only the user id 199175422 (chatgpt-codex-connector[bot]) counts as Codex.
 # - Renovate, Dependabot and release (tcd-release[bot]) PRs pass without a Codex review. The
 #   changes in a release PR were reviewed in their own PRs.
@@ -136,12 +136,20 @@ jobs:
                 .at(-1);
             if (!summary) return setStatus('pending', 'Waiting for Codex to start its review.');
 
-            const status = STATE_LINE.exec(summary.body)?.groups.status;
-            if (status === 'completed') {
-              return setStatus('success', 'Codex has finished its review.', summary.html_url);
-            }
+            const { commit, status } = STATE_LINE.exec(summary.body)?.groups ?? {};
+            const shortSha = commit?.slice(0, 7);
             if (status === 'running') {
-              return setStatus('pending', 'Codex is reviewing this PR.', summary.html_url);
+              return setStatus('pending', `Codex is reviewing ${shortSha}.`, summary.html_url);
+            }
+            if (status === 'completed' && commit === pull.head.sha) {
+              return setStatus('success', `Codex has reviewed ${shortSha}.`, summary.html_url);
+            }
+            if (status === 'completed') {
+              return setStatus(
+                'pending',
+                `Codex reviewed ${shortSha}, not this commit. Comment "@codex review".`,
+                summary.html_url,
+              );
             }
             return setStatus(
               'pending',
